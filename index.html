@@ -1,25 +1,162 @@
+
 <!DOCTYPE html>
 <html lang="en-us">
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>Unity WebGL Player | Apes vs Helium</title>
-    <link rel="shortcut icon" href="TemplateData/favicon.ico">
-    <link rel="stylesheet" href="TemplateData/style.css">
-    <script src="TemplateData/UnityProgress.js"></script>
-    <script src="Build/UnityLoader.js"></script>
-    <script>
-      var unityInstance = UnityLoader.instantiate("unityContainer", "Build/webglboii.json", {onProgress: UnityProgress});
-    </script>
-  </head>
-  <body>
-    <div class="webgl-content">
-      <div id="unityContainer" style="width: 960px; height: 600px"></div>
-      <div class="footer">
-        <div class="webgl-logo"></div>
-        <div class="fullscreen" onclick="unityInstance.SetFullscreen(1)"></div>
-        <div class="title">Apes vs Helium</div>
-      </div>
-    </div>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Apes vs Helium</title>
+
+  <link rel="shortcut icon" href="TemplateData/favicon.ico">
+  <link rel="stylesheet" href="TemplateData/style.css">
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #231F20;
+    }
+
+    .webgl-content {
+      position: fixed !important;
+      top: 0 !important;
+      left: 0 !important;
+      transform: none !important;
+      width: 100vw !important;
+      height: 100vh !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+
+    #unityContainer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw !important;
+      height: 100vh !important;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    /* Size is set from JS (snapCanvas) so the canvas maps 1:1 onto
+       physical screen pixels; 100% is only the pre-script fallback. */
+    #unityContainer canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .webgl-content .logo,
+    .webgl-content .progress {
+      z-index: 5;
+    }
+
+    #fullscreenButton {
+      position: fixed;
+      right: 12px;
+      top: 12px;
+      z-index: 20;
+      padding: 9px 14px;
+      color: white;
+      background: rgba(0,0,0,0.55);
+      border: 1px solid rgba(255,255,255,0.4);
+      border-radius: 5px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    #fullscreenButton:hover {
+      background: rgba(0,0,0,0.8);
+    }
+  </style>
+</head>
+
+<body>
+  <div class="webgl-content">
+    <div id="unityContainer"></div>
+  </div>
+
+  <button id="fullscreenButton" onclick="goFullscreen()">
+    Fullscreen
+  </button>
+
+  <script src="TemplateData/UnityProgress.js"></script>
+  <script src="Build/UnityLoader.js"></script>
+
+  <script>
+    // Build/webglboii.data.unityweb has been patched (see tools/data-patch/)
+    // so models use their colour palette and in-game text uses a real
+    // TextMeshPro shader.
+    (function () {
+      window.unityInstance = UnityLoader.instantiate("unityContainer", "Build/webglboii.json", {
+        onProgress: UnityProgress
+      });
+    })();
+
+    // Sharp rendering: Unity 2019 sizes its drawing buffer as
+    // canvas.clientWidth * devicePixelRatio. clientWidth is a whole number of
+    // CSS pixels, so with fractional scaling (125%/150% Windows scaling,
+    // browser zoom) or a fractional window size the buffer ends up a few
+    // pixels off the canvas's real on-screen size, and the browser stretches
+    // the image. That resampling is what makes text look blurry.
+    // Fix: pick a canvas size in whole CSS pixels that is also a whole
+    // number of device pixels, so the buffer lands exactly 1:1 on screen.
+    function snapCanvas() {
+      var canvas = document.querySelector("#unityContainer canvas");
+      if (!canvas) return;
+      if (document.fullscreenElement || document.webkitFullscreenElement) return;
+
+      var dpr = window.devicePixelRatio || 1;
+      // Smallest CSS-pixel step that is a whole number of device pixels
+      // (1 at 100%/200%, 2 at 150%, 4 at 125%/175%, ...).
+      var step = 1;
+      while (step < 20 && Math.abs(step * dpr - Math.round(step * dpr)) > 0.01) step++;
+      if (Math.abs(step * dpr - Math.round(step * dpr)) > 0.01) step = 1;
+
+      var w = Math.max(step, Math.floor(window.innerWidth / step) * step);
+      var h = Math.max(step, Math.floor(window.innerHeight / step) * step);
+      canvas.style.width = w + "px";
+      canvas.style.height = h + "px";
+    }
+
+    (function watchCanvasSize() {
+      window.addEventListener("resize", snapCanvas);
+      document.addEventListener("fullscreenchange", function () { setTimeout(snapCanvas, 50); });
+      document.addEventListener("webkitfullscreenchange", function () { setTimeout(snapCanvas, 50); });
+
+      // Zooming the page changes devicePixelRatio without always firing resize.
+      function watchDpr() {
+        if (!window.matchMedia) return;
+        var mq = window.matchMedia("(resolution: " + (window.devicePixelRatio || 1) + "dppx)");
+        var onChange = function () {
+          if (mq.removeEventListener) mq.removeEventListener("change", onChange);
+          else if (mq.removeListener) mq.removeListener(onChange);
+          snapCanvas();
+          watchDpr();
+        };
+        if (mq.addEventListener) mq.addEventListener("change", onChange);
+        else if (mq.addListener) mq.addListener(onChange);
+      }
+      watchDpr();
+
+      // The loader adds the canvas asynchronously; size it as soon as it appears.
+      var container = document.getElementById("unityContainer");
+      new MutationObserver(snapCanvas).observe(container, { childList: true });
+      snapCanvas();
+    })();
+
+    function goFullscreen() {
+      if (window.unityInstance) {
+        window.unityInstance.SetFullscreen(1);
+      }
+    }
+  </script>
+</body>
 </html>
